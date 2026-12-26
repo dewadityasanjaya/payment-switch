@@ -9,6 +9,7 @@ import (
 
 	"github.com/joho/godotenv"
 
+	"github.com/dewadityasanjaya/payment-switch/internal/account"
 	"github.com/dewadityasanjaya/payment-switch/internal/infrastructure/postgres"
 	"github.com/dewadityasanjaya/payment-switch/internal/transport/httpapi"
 )
@@ -30,30 +31,26 @@ func main() {
 		context.Background(),
 		5*time.Second,
 	)
-	defer cancel()
 
 	dbPool, err := postgres.NewPool(ctx, databaseURL)
+	cancel()
+
 	if err != nil {
 		log.Fatalf("Database connection failed: %v", err)
 	}
+
 	defer dbPool.Close()
 
-	// Verify database connection with a query
-	var databaseName string
+	log.Println("Connected to PostgreSQL")
 
-	err = dbPool.QueryRow(
-		ctx,
-		"SELECT current_database()",
-	).Scan(&databaseName)
+	// Initialize repository
+	accountRepository := account.NewRepository(dbPool)
 
-	if err != nil {
-		log.Fatalf("Database query failed: %v", err)
-	}
-
-	log.Printf("Connected to PostgreSQL: %s", databaseName)
+	// Initialize service
+	accountService := account.NewService(accountRepository)
 
 	// Initialize HTTP router
-	router := httpapi.NewRouter()
+	router := httpapi.NewRouter(accountService)
 
 	// Configure HTTP server
 	server := &http.Server{

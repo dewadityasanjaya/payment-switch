@@ -5,9 +5,11 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/dewadityasanjaya/payment-switch/internal/transport/httpapi/handlers"
 )
 
-func NewRouter() http.Handler {
+func NewRouter(accountService handlers.AccountService) http.Handler {
 	router := chi.NewRouter()
 
 	// Register middleware
@@ -15,8 +17,20 @@ func NewRouter() http.Handler {
 	router.Use(middleware.Logger)
 	router.Use(middleware.Recoverer)
 
-	// Register routes
+	// Initialize handlers
+	accountHandler := handlers.NewAccountHandler(accountService)
+
+	// Health check
 	router.Get("/health", healthHandler)
+
+	// Account endpoints
+	router.Route("/api/v1/accounts", func(r chi.Router) {
+		r.Post("/", accountHandler.CreateAccount)
+		r.Get("/", accountHandler.ListAccounts)
+
+		r.Get("/{id}", accountHandler.GetAccount)
+		r.Get("/{id}/balance", accountHandler.GetAccountBalance)
+	})
 
 	return router
 }

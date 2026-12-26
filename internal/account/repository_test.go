@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -504,4 +505,67 @@ func TestRepository_GetBalance_NotFound(t *testing.T) {
 	}
 
 	t.Log("Successfully handled nonexistent account balance")
+}
+
+func TestMapPostgresError(t *testing.T) {
+	tests := []struct {
+		name string
+		err  error
+		want error
+	}{
+		{
+			name: "duplicate account number",
+			err: &pgconn.PgError{
+				Code:           "23505",
+				ConstraintName: "uq_accounts_account_number",
+			},
+			want: ErrAccountNumberAlreadyExists,
+		},
+		{
+			name: "different unique constraint",
+			err: &pgconn.PgError{
+				Code:           "23505",
+				ConstraintName: "some_other_constraint",
+			},
+			want: nil,
+		},
+		{
+			name: "foreign key violation",
+			err: &pgconn.PgError{
+				Code: "23503",
+			},
+			want: nil,
+		},
+		{
+			name: "generic application error",
+			err:  errors.New("unexpected database error"),
+			want: nil,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := mapPostgresError(tt.err)
+
+			if tt.want != nil {
+				if !errors.Is(got, tt.want) {
+					t.Fatalf(
+						"expected %v, got %v",
+						tt.want,
+						got,
+					)
+				}
+
+				return
+			}
+
+			if got == nil {
+				t.Fatal("expected wrapped error, got nil")
+			}
+
+			if errors.Is(got, ErrAccountNumberAlreadyExists) {
+				t.Fatal("unexpected duplicate account error")
+			}
+		})
+	}
 }
