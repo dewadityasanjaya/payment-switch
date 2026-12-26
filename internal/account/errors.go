@@ -9,3 +9,25 @@ var (
 		"account number already exists",
 	)
 )
+
+var (
+	ErrInvalidAccountNumber = errors.New(
+		"account number is required and must not exceed 34 characters",
+	)
+
+	ErrInvalidOwnerName = errors.New(
+		"owner name is required and must not exceed 150 characters",
+	)
+
+	ErrInvalidCurrency = errors.New(
+		"currency must contain exactly three uppercase letters",
+	)
+
+	ErrInvalidAccountID = errors.New(
+		"account ID cannot be empty",
+	)
+
+	ErrInvalidPagination = errors.New(
+		"invalid pagination parameters",
+	)
+)
