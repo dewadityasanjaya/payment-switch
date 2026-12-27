@@ -3,10 +3,13 @@ package payment
 import (
 	"context"
 	"strings"
+
+	"github.com/google/uuid"
 )
 
 type PaymentRepository interface {
 	Transfer(ctx context.Context, input CreateInput) (Payment, bool, error)
+	GetByID(ctx context.Context, id uuid.UUID) (Payment, error)
 }
 
 type Service struct {
@@ -31,4 +34,8 @@ func (s *Service) CreatePayment(ctx context.Context, in CreateInput) (Payment, b
 	}
 
 	return s.repository.Transfer(ctx, in)
+}
+
+func (s *Service) GetPayment(ctx context.Context, id uuid.UUID) (Payment, error) {
+	return s.repository.GetByID(ctx, id)
 }

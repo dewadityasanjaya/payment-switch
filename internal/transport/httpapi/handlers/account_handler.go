@@ -52,10 +52,10 @@ func NewAccountHandler(service AccountService) *AccountHandler {
 
 // Request DTO
 type createAccountRequest struct {
-	AccountNumber string `json:"account_number"`
-	OwnerName     string `json:"owner_name"`
-	Currency      string `json:"currency"`
-	OpeningBalance int64 `json:"opening_balance"`
+	AccountNumber  string `json:"account_number"`
+	OwnerName      string `json:"owner_name"`
+	Currency       string `json:"currency"`
+	OpeningBalance int64  `json:"opening_balance"`
 }
 
 // Response DTOs
@@ -117,9 +117,9 @@ func (h *AccountHandler) CreateAccount(
 	result, err := h.service.CreateAccount(
 		r.Context(),
 		account.CreateAccountInput{
-			AccountNumber: request.AccountNumber,
-			OwnerName:     request.OwnerName,
-			Currency:      request.Currency,
+			AccountNumber:  request.AccountNumber,
+			OwnerName:      request.OwnerName,
+			Currency:       request.Currency,
 			OpeningBalance: request.OpeningBalance,
 		},
 	)

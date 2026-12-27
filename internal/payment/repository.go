@@ -75,7 +75,7 @@ func (r *Repository) Transfer(ctx context.Context, in CreateInput) (Payment, boo
 	if failure != "" {
 		p.Status, p.FailureCode = StatusRejected, &failure
 	}
-		err = tx.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO payment.transactions (reference_id, source_account_id,
 			destination_account_id, amount, currency, status, failure_code)
 		VALUES ($1, $2, $3, $4, $5, $6, $7)
@@ -138,4 +138,21 @@ func existing(ctx context.Context, tx pgx.Tx, in CreateInput) (Payment, bool, er
 		return Payment{}, false, ErrReferenceConflict
 	}
 	return p, false, nil
+}
+
+func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (Payment, error) {
+	var p Payment
+	err := r.pool.QueryRow(ctx, `
+		SELECT t.id, t.reference_id, s.account_number, d.account_number,
+		       t.amount, t.currency, t.status, t.failure_code, t.created_at
+		FROM payment.transactions t
+		JOIN payment.accounts s ON s.id = t.source_account_id
+		JOIN payment.accounts d ON d.id = t.destination_account_id
+		WHERE t.id = $1`, id,
+	).Scan(&p.ID, &p.ReferenceID, &p.SourceAccount, &p.DestinationAccount,
+		&p.Amount, &p.Currency, &p.Status, &p.FailureCode, &p.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Payment{}, ErrPaymentNotFound
+	}
+	return p, err
 }

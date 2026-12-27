@@ -3,12 +3,13 @@ package payment
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"flag"
 	"fmt"
+	"log"
 	"os"
-	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/dewadityasanjaya/payment-switch/internal/account"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,95 +25,73 @@ const (
 	testDBPassword = "postgres"
 )
 
-// setupTestDB starts a temporary PostgreSQL container,
-// applies migrations, and returns a connection pool.
-func setupTestDB(t *testing.T) *pgxpool.Pool {
-	t.Helper()
+var testPool *pgxpool.Pool
 
-	ctx, cancel := context.WithTimeout(
-		context.Background(),
-		2*time.Minute,
-	)
-	defer cancel()
+func TestMain(m *testing.M) {
+	flag.Parse() // needed before testing.Short()
+	os.Exit(runTests(m))
+}
 
-	// Start PostgreSQL container.
-	container, err := postgres.Run(
-		ctx,
-		"postgres:19-alpine",
+func runTests(m *testing.M) int {
+	if testing.Short() {
+		return m.Run()
+	}
+	ctx := context.Background()
+
+	container, err := postgres.Run(ctx, "postgres:19-alpine",
 		postgres.WithDatabase(testDBName),
 		postgres.WithUsername(testDBUser),
 		postgres.WithPassword(testDBPassword),
 		postgres.BasicWaitStrategies(),
 	)
-
+	defer testcontainers.TerminateContainer(container)
 	if err != nil {
-		t.Fatalf("start PostgreSQL container: %v", err)
+		log.Print(err)
+		return 1
 	}
 
-	// Automatically remove the container after testing.
-	testcontainers.CleanupContainer(t, container)
-
-	// Get the temporary database connection string.
-	connectionString, err := container.ConnectionString(
-		ctx,
-		"sslmode=disable",
-	)
+	dsn, err := container.ConnectionString(ctx, "sslmode=disable")
 	if err != nil {
-		t.Fatalf("get database connection string: %v", err)
+		log.Print(err)
+		return 1
 	}
 
-	// Open database connection for Goose.
-	migrationDB, err := sql.Open("pgx", connectionString)
+	db, err := sql.Open("pgx", dsn)
 	if err != nil {
-		t.Fatalf("open migration database: %v", err)
+		log.Print(err)
+		return 1
 	}
+	defer db.Close()
 
-	t.Cleanup(func() {
-		if err := migrationDB.Close(); err != nil {
-			t.Errorf("close migration database: %v", err)
-		}
-	})
-
-	if err := migrationDB.PingContext(ctx); err != nil {
-		t.Fatalf("ping migration database: %v", err)
-	}
-
-	// Locate the project migrations directory.
-	migrationDir, err := filepath.Abs("../../migrations")
+	provider, err := goose.NewProvider(goose.DialectPostgres, db, os.DirFS("../../migrations"))
 	if err != nil {
-		t.Fatalf("resolve migration directory: %v", err)
+		log.Print(err)
+		return 1
 	}
-
-	// Initialize Goose migration provider.
-	provider, err := goose.NewProvider(
-		goose.DialectPostgres,
-		migrationDB,
-		os.DirFS(migrationDir),
-	)
-	if err != nil {
-		t.Fatalf("create Goose provider: %v", err)
-	}
-
-	// Apply all database migrations.
 	if _, err := provider.Up(ctx); err != nil {
-		t.Fatalf("apply database migrations: %v", err)
+		log.Print(err)
+		return 1
 	}
 
-	// Initialize the application connection pool.
-	pool, err := pgxpool.New(ctx, connectionString)
+	testPool, err = pgxpool.New(ctx, dsn)
 	if err != nil {
-		t.Fatalf("create PostgreSQL pool: %v", err)
+		log.Print(err)
+		return 1
 	}
+	defer testPool.Close()
 
-	t.Cleanup(func() {
-		pool.Close()
-	})
+	return m.Run()
+}
 
-	if err := pool.Ping(ctx); err != nil {
-		t.Fatalf("ping PostgreSQL pool: %v", err)
+func setupTestDB(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("skipping integration test")
 	}
-
-	return pool
+	if _, err := testPool.Exec(context.Background(), "TRUNCATE payment.accounts CASCADE"); err != nil {
+		t.Fatalf("reset database: %v", err)
+	}
+	return testPool
 }
 
 func TestRepository_Transfer_NoOverspending(t *testing.T) {
@@ -149,4 +128,78 @@ func TestRepository_Transfer_NoOverspending(t *testing.T) {
 	if err != nil || a != 0 || b != 100 {
 		t.Fatalf("A=%d B=%d err=%v", a, b, err)
 	}
+}
+
+func seed(t *testing.T, pool *pgxpool.Pool, number string, balance int64) {
+	t.Helper()
+	err := account.NewRepository(pool).Create(context.Background(), &account.Account{
+		AccountNumber: number, OwnerName: number, Currency: "IDR", AvailableBalance: balance,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRepository_Transfer_SameReferenceRunsOnce(t *testing.T) {
+	pool := setupTestDB(t)
+	seed(t, pool, "A", 100)
+	seed(t, pool, "B", 0)
+	repo := NewRepository(pool)
+	ctx := context.Background()
+	in := CreateInput{"REF-1", "A", "B", 100, "IDR"}
+
+	var wg sync.WaitGroup
+	results := make(chan bool, 5)
+	for range 5 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, created, err := repo.Transfer(ctx, in)
+			if err != nil {
+				t.Error(err)
+			}
+			results <- created
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	count := 0
+	for created := range results {
+		if created {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("created %d payments, want 1", count)
+	}
+
+	in.Amount = 50
+	if _, _, err := repo.Transfer(ctx, in); !errors.Is(err, ErrReferenceConflict) {
+		t.Fatalf("want conflict, got %v", err)
+	}
+}
+
+func TestRepository_Transfer_OppositeDirections(t *testing.T) {
+	pool := setupTestDB(t)
+	seed(t, pool, "A", 1000)
+	seed(t, pool, "B", 1000)
+	repo := NewRepository(pool)
+
+	var wg sync.WaitGroup
+	for i := range 40 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			from, to := "A", "B"
+			if i%2 == 1 {
+				from, to = to, from
+			}
+			in := CreateInput{fmt.Sprintf("REF-%d", i), from, to, 10, "IDR"}
+			if _, _, err := repo.Transfer(context.Background(), in); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
 }

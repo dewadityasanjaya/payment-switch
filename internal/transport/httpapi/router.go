@@ -9,7 +9,7 @@ import (
 	"github.com/dewadityasanjaya/payment-switch/internal/transport/httpapi/handlers"
 )
 
-func NewRouter(accountService handlers.AccountService) http.Handler {
+func NewRouter(accountService handlers.AccountService, paymentService handlers.PaymentService) http.Handler {
 	router := chi.NewRouter()
 
 	// Register middleware
@@ -19,6 +19,7 @@ func NewRouter(accountService handlers.AccountService) http.Handler {
 
 	// Initialize handlers
 	accountHandler := handlers.NewAccountHandler(accountService)
+	paymentHandler := handlers.NewPaymentHandler(paymentService)
 
 	// Health check
 	router.Get("/health", healthHandler)
@@ -30,6 +31,12 @@ func NewRouter(accountService handlers.AccountService) http.Handler {
 
 		r.Get("/{id}", accountHandler.GetAccount)
 		r.Get("/{id}/balance", accountHandler.GetAccountBalance)
+	})
+
+	// Payment endpoints
+	router.Route("/api/v1/payments", func(r chi.Router) {
+		r.Post("/", paymentHandler.CreatePayment)
+		r.Get("/{id}", paymentHandler.GetPayment)
 	})
 
 	return router

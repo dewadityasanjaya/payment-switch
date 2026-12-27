@@ -4,9 +4,16 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 type fakeRepo struct{ called bool }
+
+func (f *fakeRepo) GetByID(context.Context, uuid.UUID) (Payment, error) {
+	f.called = true
+	return Payment{}, nil
+}
 
 func (f *fakeRepo) Transfer(context.Context, CreateInput) (Payment, bool, error) {
 	f.called = true
