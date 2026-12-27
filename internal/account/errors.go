@@ -8,9 +8,7 @@ var (
 	ErrAccountNumberAlreadyExists = errors.New(
 		"account number already exists",
 	)
-)
 
-var (
 	ErrInvalidAccountNumber = errors.New(
 		"account number is required and must not exceed 34 characters",
 	)
@@ -30,4 +28,6 @@ var (
 	ErrInvalidPagination = errors.New(
 		"invalid pagination parameters",
 	)
+
+	ErrInvalidOpeningBalance = errors.New("opening balance must not be negative")
 )

@@ -31,9 +31,10 @@ func (r *Repository) Create(
         INSERT INTO payment.accounts (
             account_number,
             owner_name,
-            currency
+            currency,
+			available_balance
         )
-        VALUES ($1, $2, $3)
+        VALUES ($1, $2, $3, $4)
         RETURNING
             id,
             account_number,
@@ -45,15 +46,22 @@ func (r *Repository) Create(
             updated_at
     `
 
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
+
 	var currency string
 	var status string
 
-	err := r.pool.QueryRow(
+	err = tx.QueryRow(
 		ctx,
 		query,
 		account.AccountNumber,
 		account.OwnerName,
 		account.Currency,
+		account.AvailableBalance,
 	).Scan(
 		&account.ID,
 		&account.AccountNumber,
@@ -71,6 +79,21 @@ func (r *Repository) Create(
 
 	account.Currency = Currency(currency)
 	account.Status = AccountStatus(status)
+
+	if account.AvailableBalance > 0 {
+		_, err = tx.Exec(ctx, `
+		INSERT INTO payment.ledger_entries
+			(account_id, entry_type, entry_source, amount, currency)
+		VALUES ($1, 'CREDIT', 'OPENING_BALANCE', $2, $3)`,
+			account.ID, account.AvailableBalance, currency)
+		if err != nil {
+			return fmt.Errorf("insert opening balance: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit account: %w", err)
+	}
 
 	return nil
 }

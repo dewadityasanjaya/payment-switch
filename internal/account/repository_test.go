@@ -569,3 +569,24 @@ func TestMapPostgresError(t *testing.T) {
 		})
 	}
 }
+
+func TestRepository_Create_OpeningBalance(t *testing.T) {
+	pool := setupTestDB(t)
+	ctx := context.Background()
+	acc := &Account{AccountNumber: "ACC001", OwnerName: "A", Currency: "IDR", AvailableBalance: 500}
+
+	if err := NewRepository(pool).Create(ctx, acc); err != nil {
+		t.Fatal(err)
+	}
+
+	var total int64
+	err := pool.QueryRow(ctx,
+		`SELECT COALESCE(SUM(amount), 0) FROM payment.ledger_entries WHERE account_id = $1`,
+		acc.ID).Scan(&total)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != acc.AvailableBalance {
+		t.Fatalf("ledger=%d balance=%d", total, acc.AvailableBalance)
+	}
+}

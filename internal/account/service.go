@@ -37,9 +37,10 @@ type Service struct {
 
 // CreateAccountInput represents account creation input.
 type CreateAccountInput struct {
-	AccountNumber string
-	OwnerName     string
-	Currency      string
+	AccountNumber  string
+	OwnerName      string
+	Currency       string
+	OpeningBalance int64
 }
 
 // Pagination constants.
@@ -82,10 +83,15 @@ func (s *Service) CreateAccount(
 		return Account{}, ErrInvalidCurrency
 	}
 
+	if input.OpeningBalance < 0 {
+		return Account{}, ErrInvalidOpeningBalance
+	}
+
 	account := &Account{
-		AccountNumber: accountNumber,
-		OwnerName:     ownerName,
-		Currency:      Currency(currency),
+		AccountNumber:    accountNumber,
+		OwnerName:        ownerName,
+		Currency:         Currency(currency),
+		AvailableBalance: input.OpeningBalance,
 	}
 
 	if err := s.repository.Create(ctx, account); err != nil {

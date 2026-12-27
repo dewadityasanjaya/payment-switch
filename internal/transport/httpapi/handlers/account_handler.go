@@ -55,6 +55,7 @@ type createAccountRequest struct {
 	AccountNumber string `json:"account_number"`
 	OwnerName     string `json:"owner_name"`
 	Currency      string `json:"currency"`
+	OpeningBalance int64 `json:"opening_balance"`
 }
 
 // Response DTOs
@@ -119,6 +120,7 @@ func (h *AccountHandler) CreateAccount(
 			AccountNumber: request.AccountNumber,
 			OwnerName:     request.OwnerName,
 			Currency:      request.Currency,
+			OpeningBalance: request.OpeningBalance,
 		},
 	)
 
@@ -317,7 +319,8 @@ func handleServiceError(w http.ResponseWriter, err error) {
 		errors.Is(err, account.ErrInvalidOwnerName),
 		errors.Is(err, account.ErrInvalidCurrency),
 		errors.Is(err, account.ErrInvalidAccountID),
-		errors.Is(err, account.ErrInvalidPagination):
+		errors.Is(err, account.ErrInvalidPagination),
+		errors.Is(err, account.ErrInvalidOpeningBalance):
 
 		writeError(
 			w,
