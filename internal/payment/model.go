@@ -41,3 +41,8 @@ type CreateInput struct {
 	Amount             int64
 	Currency           string
 }
+
+const (
+	FailureInsufficientFunds = "INSUFFICIENT_FUNDS"
+	FailureAccountNotActive  = "ACCOUNT_NOT_ACTIVE"
+)
