@@ -2,6 +2,7 @@ package payment
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/google/uuid"
@@ -10,6 +11,7 @@ import (
 type PaymentRepository interface {
 	Transfer(ctx context.Context, input CreateInput) (Payment, bool, error)
 	GetByID(ctx context.Context, id uuid.UUID) (Payment, error)
+	List(ctx context.Context, limit, offset int) ([]Payment, int64, error)
 }
 
 type Service struct {
@@ -38,4 +40,11 @@ func (s *Service) CreatePayment(ctx context.Context, in CreateInput) (Payment, b
 
 func (s *Service) GetPayment(ctx context.Context, id uuid.UUID) (Payment, error) {
 	return s.repository.GetByID(ctx, id)
+}
+
+func (s *Service) ListPayments(ctx context.Context, limit, offset int) ([]Payment, int64, error) {
+	if limit < 1 || limit > 100 || offset < 0 {
+		return nil, 0, fmt.Errorf("%w: limit must be 1-100 and offset 0 or more", ErrInvalidRequest)
+	}
+	return s.repository.List(ctx, limit, offset)
 }

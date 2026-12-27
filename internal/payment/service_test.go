@@ -20,6 +20,10 @@ func (f *fakeRepo) Transfer(context.Context, CreateInput) (Payment, bool, error)
 	return Payment{}, true, nil
 }
 
+func (f *fakeRepo) List(context.Context, int, int) ([]Payment, int64, error) {
+	return nil, 0, nil
+}
+
 func TestService_CreatePayment_SameAccount(t *testing.T) {
 	repo := &fakeRepo{}
 	_, _, err := NewService(repo).CreatePayment(context.Background(), CreateInput{

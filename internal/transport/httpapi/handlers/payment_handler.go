@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/dewadityasanjaya/payment-switch/internal/payment"
@@ -14,6 +15,7 @@ import (
 type PaymentService interface {
 	CreatePayment(ctx context.Context, in payment.CreateInput) (payment.Payment, bool, error)
 	GetPayment(ctx context.Context, id uuid.UUID) (payment.Payment, error)
+	ListPayments(ctx context.Context, limit, offset int) ([]payment.Payment, int64, error)
 }
 
 type PaymentHandler struct{ service PaymentService }
@@ -97,4 +99,33 @@ func handlePaymentError(w http.ResponseWriter, err error) {
 		status, code, message = http.StatusConflict, "REFERENCE_CONFLICT", err.Error()
 	}
 	writeError(w, status, code, message)
+}
+
+func (h *PaymentHandler) ListPayments(w http.ResponseWriter, r *http.Request) {
+	limit, offset := 20, 0
+	for name, target := range map[string]*int{"limit": &limit, "offset": &offset} {
+		if value := r.URL.Query().Get(name); value != "" {
+			n, err := strconv.Atoi(value)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "INVALID_REQUEST", name+" must be an integer")
+				return
+			}
+			*target = n
+		}
+	}
+
+	payments, total, err := h.service.ListPayments(r.Context(), limit, offset)
+	if err != nil {
+		handlePaymentError(w, err)
+		return
+	}
+
+	data := make([]paymentResponse, 0, len(payments))
+	for _, p := range payments {
+		data = append(data, toPaymentResponse(p))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data":       data,
+		"pagination": paginationResponse{Limit: limit, Offset: offset, Total: total},
+	})
 }

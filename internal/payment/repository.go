@@ -156,3 +156,25 @@ func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (Payment, error)
 	}
 	return p, err
 }
+
+func (r *Repository) List(ctx context.Context, limit, offset int) ([]Payment, int64, error) {
+	var total int64
+	if err := r.pool.QueryRow(ctx, `SELECT COUNT(*) FROM payment.transactions`).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count payments: %w", err)
+	}
+
+	rows, err := r.pool.Query(ctx, `
+		SELECT t.id, t.reference_id, s.account_number, d.account_number,
+		       t.amount, t.currency, t.status, t.failure_code, t.created_at
+		FROM payment.transactions t
+		JOIN payment.accounts s ON s.id = t.source_account_id
+		JOIN payment.accounts d ON d.id = t.destination_account_id
+		ORDER BY t.created_at DESC, t.id DESC
+		LIMIT $1 OFFSET $2`, limit, offset)
+	if err != nil {
+		return nil, 0, fmt.Errorf("list payments: %w", err)
+	}
+
+	payments, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Payment])
+	return payments, total, err
+}

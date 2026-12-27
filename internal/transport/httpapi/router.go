@@ -37,6 +37,7 @@ func NewRouter(accountService handlers.AccountService, paymentService handlers.P
 	router.Route("/api/v1/payments", func(r chi.Router) {
 		r.Post("/", paymentHandler.CreatePayment)
 		r.Get("/{id}", paymentHandler.GetPayment)
+		r.Get("/", paymentHandler.ListPayments)
 	})
 
 	return router
