@@ -9,6 +9,7 @@
 *.exe
 *.test
 coverage.out
+coverage.html
 
 # Logs
 *.log
@@ -19,4 +20,4 @@ coverage.out
 
 # OS
 .DS_Store
-Thumbs.db
+Thumbs.dbcoverage.html
