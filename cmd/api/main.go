@@ -11,6 +11,7 @@ import (
 
 	"github.com/dewadityasanjaya/payment-switch/internal/account"
 	"github.com/dewadityasanjaya/payment-switch/internal/infrastructure/postgres"
+	"github.com/dewadityasanjaya/payment-switch/internal/ledger"
 	"github.com/dewadityasanjaya/payment-switch/internal/payment"
 	"github.com/dewadityasanjaya/payment-switch/internal/transport/httpapi"
 )
@@ -47,13 +48,14 @@ func main() {
 	// Initialize repository
 	accountRepository := account.NewRepository(dbPool)
 	paymentRepository := payment.NewRepository(dbPool)
+	ledgerRepository := ledger.NewRepository(dbPool)
 
 	// Initialize service
 	accountService := account.NewService(accountRepository)
 	paymentService := payment.NewService(paymentRepository)
 
 	// Initialize HTTP router
-	router := httpapi.NewRouter(accountService, paymentService)
+	router := httpapi.NewRouter(accountService, paymentService, ledgerRepository)
 
 	// Configure HTTP server
 	server := &http.Server{
