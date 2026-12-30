@@ -16,6 +16,7 @@ type PaymentService interface {
 	CreatePayment(ctx context.Context, in payment.CreateInput) (payment.Payment, bool, error)
 	GetPayment(ctx context.Context, id uuid.UUID) (payment.Payment, error)
 	ListPayments(ctx context.Context, limit, offset int) ([]payment.Payment, int64, error)
+	CreatePaymentWithKey(ctx context.Context, in payment.CreateInput, key payment.IdempotencyKey) (payment.Payment, bool, error)
 }
 
 type PaymentHandler struct{ service PaymentService }
@@ -56,7 +57,18 @@ func (h *PaymentHandler) CreatePayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, created, err := h.service.CreatePayment(r.Context(), payment.CreateInput(req))
+	var p payment.Payment
+	var created bool
+	var err error
+
+	in := payment.CreateInput(req)
+	if key := r.Header.Get("Idempotency-Key"); key != "" {
+		// X-Client-ID stands in until there is authentication
+		p, created, err = h.service.CreatePaymentWithKey(r.Context(), in,
+			payment.IdempotencyKey{ClientID: r.Header.Get("X-Client-ID"), Key: key})
+	} else {
+		p, created, err = h.service.CreatePayment(r.Context(), in)
+	}
 	if err != nil {
 		handlePaymentError(w, err)
 		return
@@ -97,6 +109,8 @@ func handlePaymentError(w http.ResponseWriter, err error) {
 		status, code, message = http.StatusUnprocessableEntity, "CURRENCY_MISMATCH", err.Error()
 	case errors.Is(err, payment.ErrReferenceConflict):
 		status, code, message = http.StatusConflict, "REFERENCE_CONFLICT", err.Error()
+	case errors.Is(err, payment.ErrKeyReused):
+		status, code, message = http.StatusUnprocessableEntity, "IDEMPOTENCY_KEY_REUSED", err.Error()
 	}
 	writeError(w, status, code, message)
 }

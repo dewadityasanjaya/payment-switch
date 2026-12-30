@@ -12,6 +12,7 @@ type PaymentRepository interface {
 	Transfer(ctx context.Context, input CreateInput) (Payment, bool, error)
 	GetByID(ctx context.Context, id uuid.UUID) (Payment, error)
 	List(ctx context.Context, limit, offset int) ([]Payment, int64, error)
+	TransferWithKey(ctx context.Context, in CreateInput, key IdempotencyKey) (Payment, bool, error)
 }
 
 type Service struct {
@@ -22,7 +23,7 @@ func NewService(repository PaymentRepository) *Service {
 	return &Service{repository: repository}
 }
 
-func (s *Service) CreatePayment(ctx context.Context, in CreateInput) (Payment, bool, error) {
+func normalize(in CreateInput) (CreateInput, error) {
 	in.ReferenceID = strings.TrimSpace(in.ReferenceID)
 	in.SourceAccount = strings.TrimSpace(in.SourceAccount)
 	in.DestinationAccount = strings.TrimSpace(in.DestinationAccount)
@@ -32,9 +33,17 @@ func (s *Service) CreatePayment(ctx context.Context, in CreateInput) (Payment, b
 		in.SourceAccount == "" || in.DestinationAccount == "" ||
 		in.SourceAccount == in.DestinationAccount ||
 		in.Amount <= 0 || len(in.Currency) != 3 {
-		return Payment{}, false, ErrInvalidRequest
+		return in, ErrInvalidRequest
 	}
 
+	return in, nil
+}
+
+func (s *Service) CreatePayment(ctx context.Context, in CreateInput) (Payment, bool, error) {
+	in, err := normalize(in)
+	if err != nil {
+		return Payment{}, false, err
+	}
 	return s.repository.Transfer(ctx, in)
 }
 
@@ -47,4 +56,15 @@ func (s *Service) ListPayments(ctx context.Context, limit, offset int) ([]Paymen
 		return nil, 0, fmt.Errorf("%w: limit must be 1-100 and offset 0 or more", ErrInvalidRequest)
 	}
 	return s.repository.List(ctx, limit, offset)
+}
+
+func (s *Service) CreatePaymentWithKey(ctx context.Context, in CreateInput, key IdempotencyKey) (Payment, bool, error) {
+	in, err := normalize(in)
+	if err != nil {
+		return Payment{}, false, err
+	}
+	if len(key.Key) > 255 || len(key.ClientID) > 100 {
+		return Payment{}, false, ErrInvalidRequest
+	}
+	return s.repository.TransferWithKey(ctx, in, key)
 }

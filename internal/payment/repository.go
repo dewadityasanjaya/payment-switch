@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -22,12 +23,22 @@ type lockedAccount struct {
 	balance          int64
 }
 
-func (r *Repository) Transfer(ctx context.Context, in CreateInput) (Payment, bool, error) {
+func (r *Repository) transfer(ctx context.Context, in CreateInput, key *IdempotencyKey) (Payment, bool, error) {
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return Payment{}, false, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer tx.Rollback(ctx)
+
+	if key != nil {
+		stored, status, err := findReplay(ctx, tx, *key, in)
+		if err != nil {
+			return Payment{}, false, err
+		}
+		if status != 0 {
+			return stored, status == http.StatusCreated, nil
+		}
+	}
 
 	rows, err := tx.Query(ctx, `
 		SELECT account_number, id, currency, status, available_balance
@@ -112,6 +123,12 @@ func (r *Repository) Transfer(ctx context.Context, in CreateInput) (Payment, boo
 		}
 	}
 
+	if key != nil {
+		if err := saveKey(ctx, tx, *key, in, p); err != nil {
+			return Payment{}, false, err
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return Payment{}, false, fmt.Errorf("commit payment: %w", err)
 	}
@@ -177,4 +194,12 @@ func (r *Repository) List(ctx context.Context, limit, offset int) ([]Payment, in
 
 	payments, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Payment])
 	return payments, total, err
+}
+
+func (r *Repository) Transfer(ctx context.Context, in CreateInput) (Payment, bool, error) {
+	return r.transfer(ctx, in, nil)
+}
+
+func (r *Repository) TransferWithKey(ctx context.Context, in CreateInput, key IdempotencyKey) (Payment, bool, error) {
+	return r.transfer(ctx, in, &key)
 }
